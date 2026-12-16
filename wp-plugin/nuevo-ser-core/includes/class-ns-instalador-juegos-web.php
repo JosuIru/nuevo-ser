@@ -123,6 +123,30 @@ class NS_Instalador_Juegos_Web {
 		return preg_match( '/\b([0-9a-f]{64})\b/i', $contenido, $coincidencia ) ? strtolower( $coincidencia[1] ) : null;
 	}
 
+	/**
+	 * Las entradas del zip ([nombre => tamaño]) que no están en [carpeta] con su tamaño. Las carpetas
+	 * (nombre acabado en «/») solo tienen que existir.
+	 *
+	 * @param array<string,int> $esperados
+	 * @return string[]
+	 */
+	public static function ficheros_que_faltan( array $esperados, string $carpeta ): array {
+		$faltan = array();
+		foreach ( $esperados as $nombre => $tamano ) {
+			$ruta = rtrim( $carpeta, '/' ) . '/' . $nombre;
+			if ( '/' === substr( (string) $nombre, -1 ) ) {
+				$esta = is_dir( $ruta );
+			} else {
+				clearstatcache( true, $ruta );
+				$esta = is_file( $ruta ) && filesize( $ruta ) === $tamano;
+			}
+			if ( ! $esta ) {
+				$faltan[] = (string) $nombre;
+			}
+		}
+		return $faltan;
+	}
+
 	/** Si una entrada del zip se queda dentro de la carpeta destino (nada de «../» ni rutas absolutas). */
 	public static function ruta_segura_en_zip( string $nombre ): bool {
 		if ( '' === $nombre || false !== strpos( $nombre, "\0" ) || false !== strpos( $nombre, '\\' ) ) {
@@ -211,17 +235,35 @@ class NS_Instalador_Juegos_Web {
 		if ( true !== $archivo->open( $zip ) ) {
 			return new WP_Error( 'zip', 'El zip descargado está dañado.' );
 		}
+		$esperados = array();
 		for ( $indice = 0; $indice < $archivo->numFiles; $indice++ ) {
-			if ( ! self::ruta_segura_en_zip( (string) $archivo->getNameIndex( $indice ) ) ) {
+			$entrada = $archivo->statIndex( $indice );
+			$nombre  = (string) ( $entrada['name'] ?? '' );
+			if ( ! self::ruta_segura_en_zip( $nombre ) ) {
 				$archivo->close();
 				return new WP_Error( 'zip', 'El zip trae rutas fuera de su carpeta: no se instala.' );
 			}
+			$esperados[ $nombre ] = (int) ( $entrada['size'] ?? 0 );
 		}
 		$extraido = wp_mkdir_p( $nueva ) && $archivo->extractTo( $nueva );
 		$archivo->close();
 		if ( ! $extraido || ! file_exists( $nueva . '/index.html' ) ) {
 			self::borrar_carpeta( $nueva );
 			return new WP_Error( 'zip', 'No se pudo descomprimir el juego (¿falta espacio o permisos?).' );
+		}
+		// extractTo puede dar por buena una descompresión a medias (se vio en El Taller 1.0.429: faltaban 22
+		// ficheros seguidos y la web decía «¿Estás sin conexión?»): antes de cambiar la carpeta, se mira que esté todo.
+		$faltan = self::ficheros_que_faltan( $esperados, $nueva );
+		if ( array() !== $faltan ) {
+			self::borrar_carpeta( $nueva );
+			return new WP_Error(
+				'incompleto',
+				sprintf(
+					'La descompresión quedó a medias: faltan %d ficheros (%s). No se ha tocado la versión instalada; prueba otra vez (¿falta espacio en el servidor?).',
+					count( $faltan ),
+					implode( ', ', array_slice( $faltan, 0, 3 ) ) . ( count( $faltan ) > 3 ? '…' : '' )
+				)
+			);
 		}
 
 		if ( is_dir( $destino ) && ! rename( $destino, $vieja ) ) {

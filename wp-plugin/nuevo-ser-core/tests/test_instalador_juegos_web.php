@@ -90,6 +90,21 @@ foreach ( array( 'index.html', 'sw.js', 'assets/index-mKeKT5lK.js', 'manifest.we
 	afirmar( true, NS_Instalador_Juegos_Web::ruta_segura_en_zip( $ruta ), "ruta segura de El Taller: $ruta" );
 }
 
+// Una descompresión a medias no se da por buena (El Taller 1.0.429 quedó sin 22 ficheros en el servidor).
+$carpeta_prueba = sys_get_temp_dir() . '/ns-instalador-' . getmypid();
+@mkdir( $carpeta_prueba . '/assets', 0777, true );
+file_put_contents( $carpeta_prueba . '/index.html', '<!DOCTYPE html>' );
+file_put_contents( $carpeta_prueba . '/assets/corto.js', 'a' );
+$esperados_prueba = array( 'index.html' => 15, 'assets/' => 0, 'assets/corto.js' => 3, 'assets/piezas-DBX_sREF.js' => 10 );
+afirmar( array( 'assets/corto.js', 'assets/piezas-DBX_sREF.js' ), NS_Instalador_Juegos_Web::ficheros_que_faltan( $esperados_prueba, $carpeta_prueba ), 'faltan el que no está y el que quedó corto' );
+file_put_contents( $carpeta_prueba . '/assets/corto.js', 'abc' );
+file_put_contents( $carpeta_prueba . '/assets/piezas-DBX_sREF.js', '0123456789' );
+afirmar( array(), NS_Instalador_Juegos_Web::ficheros_que_faltan( $esperados_prueba, $carpeta_prueba ), 'completa, no falta nada' );
+array_map( 'unlink', glob( $carpeta_prueba . '/assets/*' ) );
+rmdir( $carpeta_prueba . '/assets' );
+unlink( $carpeta_prueba . '/index.html' );
+rmdir( $carpeta_prueba );
+
 foreach ( array( 'index.html', 'assets/fonts/Roboto.ttf', 'canvaskit/', 'sw_uno_roto.js' ) as $ruta ) {
 	afirmar( true, NS_Instalador_Juegos_Web::ruta_segura_en_zip( $ruta ), "ruta segura: $ruta" );
 }
